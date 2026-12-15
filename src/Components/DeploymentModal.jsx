@@ -2,11 +2,20 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Modal, Button, Card, Form, Alert, Spinner, Badge, InputGroup } from 'react-bootstrap';
 import { useNavigate } from 'react-router-dom';
 import { SiNetlify, SiVercel, SiCloudflare, SiGooglecloud, SiRender, SiRailway } from 'react-icons/si';
-import { FaGithub, FaCheckCircle, FaCalendarAlt, FaClock, FaAws } from 'react-icons/fa';
+import { FaGithub, FaCheckCircle, FaCalendarAlt, FaClock, FaAws, FaBalanceScale } from 'react-icons/fa';
 import { VscAzure } from 'react-icons/vsc';
 import { analyzeAndSuggest, deployToUnifiedPlatform, scheduleUploadDeployment, scheduleGitHubDeployment } from '../api/deployments';
 import { getUserTokens, savePlatformToken, startNetlifyLogin } from '../api/auth';
+import {
+  comparePlatformsCost,
+  estimatePlatformCost,
+  getDefaultStarterAssumptions,
+} from '../api/costEstimation';
 import ConfigurationForm from './ConfigurationForm';
+import TrafficAssumptionsBar from './CostEstimation/TrafficAssumptionsBar';
+import PlatformCostBadge from './CostEstimation/PlatformCostBadge';
+import CostComparisonTable from './CostEstimation/CostComparisonTable';
+import CostBreakdownCard from './CostEstimation/CostBreakdownCard';
 
 const DeploymentModal = ({ 
   show, 
@@ -60,6 +69,142 @@ const [optimizations, setOptimizations] = useState([]);
   }, []);
 
   const dateInputRef = useRef(null);
+
+  // Cost Estimation state
+  const [costAssumptions, setCostAssumptions] = useState(() =>
+    project?.savedUsageAssumptions || getDefaultStarterAssumptions()
+  );
+  const [platformEstimatesMap, setPlatformEstimatesMap] = useState({});
+  const [platformEstimatesList, setPlatformEstimatesList] = useState([]);
+  const [loadingCosts, setLoadingCosts] = useState(false);
+  const [showCostComparison, setShowCostComparison] = useState(false);
+  const [selectedCostEstimate, setSelectedCostEstimate] = useState(null);
+  const [loadingSelectedCost, setLoadingSelectedCost] = useState(false);
+
+  useEffect(() => {
+    if (project?.savedUsageAssumptions) {
+      setCostAssumptions((prev) => ({
+        ...prev,
+        ...project.savedUsageAssumptions,
+      }));
+    }
+  }, [project?.savedUsageAssumptions]);
+
+  const inferWorkloadTypeFromDetected = () => {
+    if (isWithoutGitHub || detectedTech.isStatic) return 'static';
+    const backend = (detectedTech.backendFramework || '').toLowerCase();
+    const fw = (detectedTech.frontendFramework || detectedTech.framework || '').toLowerCase();
+    if (
+      backend &&
+      backend !== 'none' &&
+      backend !== 'not detected'
+    ) {
+      return 'backend';
+    }
+    if (fw.includes('python') || fw.includes('flask') || fw.includes('django') || fw.includes('fastapi') || fw.includes('php') || fw.includes('express')) {
+      return 'backend';
+    }
+    if (fw.includes('next') || fw.includes('nuxt') || fw.includes('remix') || fw.includes('astro')) {
+      return 'ssr';
+    }
+    return 'static';
+  };
+
+  // Pre-deployment comparison across all platforms on platform selection steps
+  useEffect(() => {
+    if (!show || (step !== 'select' && step !== 'select-platform-only')) return;
+
+    const timer = setTimeout(async () => {
+      setLoadingCosts(true);
+      try {
+        const list = await comparePlatformsCost({
+          projectId: project?._id || project?.id || null,
+          repoId: isWithoutGitHub ? null : project?.repoId || null,
+          branch: project?.branch || 'main',
+          workloadType: inferWorkloadTypeFromDetected(),
+          framework:
+            detectedTech.frontendFramework ||
+            detectedTech.backendFramework ||
+            detectedTech.framework ||
+            'static',
+          assumptions: costAssumptions,
+        });
+        if (Array.isArray(list)) {
+          setPlatformEstimatesList(list);
+          const map = {};
+          list.forEach((item) => {
+            if (item?.platform) {
+              map[item.platform.toLowerCase()] = item;
+            }
+          });
+          setPlatformEstimatesMap(map);
+        }
+      } catch (err) {
+        console.warn('Cost comparison unavailable:', err);
+      } finally {
+        setLoadingCosts(false);
+      }
+    }, 200);
+
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [show, step, isWithoutGitHub, project?.repoId, detectedTech.framework, detectedTech.isStatic, costAssumptions]);
+
+  // Detailed single-platform cost breakdown on final confirm step
+  useEffect(() => {
+    if (!show || step !== 'confirm' || !selectedPlatform) return;
+
+    const timer = setTimeout(async () => {
+      setLoadingSelectedCost(true);
+      try {
+        const rawConfig = deploymentConfig || {};
+        let projectTypeVal = 0;
+        if (rawConfig.projectType !== undefined) {
+          if (rawConfig.projectType === 'Backend' || rawConfig.projectType === 2) {
+            projectTypeVal = 2;
+          } else if (rawConfig.projectType === 'Framework' || rawConfig.projectType === 1) {
+            projectTypeVal = 1;
+          }
+        } else if (rawConfig.framework && rawConfig.framework !== 'static') {
+          projectTypeVal = 1;
+        }
+
+        const est = await estimatePlatformCost({
+          projectId: project?._id || project?.id || null,
+          repoId: isWithoutGitHub ? null : project?.repoId || null,
+          branch: project?.branch || 'main',
+          platform: selectedPlatform,
+          config: {
+            ProjectName: rawConfig.projectName || project?.projectName || 'deployed-project',
+            BuildCommand: rawConfig.buildCommand || '',
+            OutputDirectory: rawConfig.outputDirectory || '.',
+            InstallCommand: rawConfig.installCommand || '',
+            Framework: rawConfig.framework || 'static',
+            ProjectType: projectTypeVal,
+            Region: rawConfig.region || 'us-east-1',
+          },
+          assumptions: costAssumptions,
+        });
+        setSelectedCostEstimate(est);
+      } catch (err) {
+        console.warn('Selected platform cost estimate unavailable:', err);
+      } finally {
+        setLoadingSelectedCost(false);
+      }
+    }, 150);
+
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [show, step, selectedPlatform, deploymentConfig, costAssumptions]);
+
+  const handleSelectPlatformFromCostTable = (platKey) => {
+    const match = platforms.find((p) => normalizePlatformName(p.platform) === platKey);
+    if (match) {
+      handlePlatformSelect(match);
+    } else {
+      handlePlatformSelect({ platform: platKey });
+    }
+  };
 
   const platformConfig = {
     netlify: { name: 'Netlify', icon: SiNetlify, color: '#00C7B7', requiresOAuth: true },
@@ -211,7 +356,7 @@ const [optimizations, setOptimizations] = useState([]);
         setStep('oauth');
         return;
       }
-    } else {
+    } else if (normalizedName !== 'githubpages') {
       if (!tokens[normalizedName]) {
         setStep('token');
         return;
@@ -668,6 +813,8 @@ const handleSchedule = async () => {
     setSelectedPlatform(null);
     setTokenInput('');
     setDeploymentConfig(null);
+    setShowCostComparison(false);
+    setSelectedCostEstimate(null);
     setError('');
     onHide();
   };
@@ -747,10 +894,36 @@ const handleSchedule = async () => {
         {/* ⭐ NEW: Platform selection for deploy-without-github */}
         {step === 'select-platform-only' && isWithoutGitHub && (
           <div>
-            <h5 className="mb-3" style={{ color: '#ffffff' }}>Select Deployment Platform</h5>
-            <p style={{ color: '#b8a3d9', marginBottom: '1.5rem' }}>
-              Choose a platform to deploy your project
+            <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+              <h5 className="mb-0" style={{ color: '#ffffff' }}>Select Deployment Platform</h5>
+              <Button
+                size="sm"
+                variant={showCostComparison ? 'light' : 'outline-light'}
+                onClick={() => setShowCostComparison((prev) => !prev)}
+                style={{ fontSize: '12px', borderColor: '#b89dff', color: showCostComparison ? '#1a0033' : '#e0d6ff' }}
+              >
+                <FaBalanceScale className="me-1" />
+                {showCostComparison ? 'Hide Cost Comparison' : 'Compare All Costs'}
+              </Button>
+            </div>
+            <p style={{ color: '#b8a3d9', marginBottom: '0.85rem' }}>
+              Choose a platform to deploy your project — adjust traffic below to preview free-tier fit
             </p>
+
+            <TrafficAssumptionsBar
+              assumptions={costAssumptions}
+              onChange={setCostAssumptions}
+              compact
+            />
+
+            {showCostComparison && (
+              <CostComparisonTable
+                estimates={platformEstimatesList}
+                loading={loadingCosts}
+                selectedPlatform={selectedPlatform}
+                onSelectPlatform={handleSelectPlatformFromCostTable}
+              />
+            )}
 
             <div className="row g-3">
               {platforms
@@ -809,6 +982,10 @@ const handleSchedule = async () => {
                             ))}
                           </div>
                         </div>
+                        <PlatformCostBadge
+                          estimate={platformEstimatesMap[normalizedName]}
+                          loading={loadingCosts}
+                        />
                       </Card.Body>
                     </Card>
                   </div>
@@ -936,9 +1113,35 @@ const handleSchedule = async () => {
   </div>
 )}
 
-    <h5 className="mb-3" style={{ color: '#ffffff' }}>
-      Select Deployment Platform
-    </h5>
+    <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+      <h5 className="mb-0" style={{ color: '#ffffff' }}>
+        Select Deployment Platform
+      </h5>
+      <Button
+        size="sm"
+        variant={showCostComparison ? 'light' : 'outline-light'}
+        onClick={() => setShowCostComparison((prev) => !prev)}
+        style={{ fontSize: '12px', borderColor: '#b89dff', color: showCostComparison ? '#1a0033' : '#e0d6ff' }}
+      >
+        <FaBalanceScale className="me-1" />
+        {showCostComparison ? 'Hide Cost Comparison' : 'Compare All Costs'}
+      </Button>
+    </div>
+
+    <TrafficAssumptionsBar
+      assumptions={costAssumptions}
+      onChange={setCostAssumptions}
+      compact
+    />
+
+    {showCostComparison && (
+      <CostComparisonTable
+        estimates={platformEstimatesList}
+        loading={loadingCosts}
+        selectedPlatform={selectedPlatform}
+        onSelectPlatform={handleSelectPlatformFromCostTable}
+      />
+    )}
 
     <div className="row g-3">
       {platforms
@@ -957,7 +1160,7 @@ const handleSchedule = async () => {
         const config = platformConfig[normalizedName];
         const Icon = config?.icon || FaGithub;
         const isRecommended = platform.isRecommended;
-        const hasToken = tokens[normalizedName];
+        const hasToken = tokens[normalizedName] || (normalizedName === 'githubpages' && !!project?.repoId);
 
         return (
           <div key={normalizedName || index} className="col-md-6">
@@ -994,6 +1197,11 @@ const handleSchedule = async () => {
                 <small style={{ color: hasToken ? '#4ade80' : '#f87171' }}>
                   {hasToken ? '✓ Connected' : '✗ Not connected'}
                 </small>
+
+                <PlatformCostBadge
+                  estimate={platformEstimatesMap[normalizedName]}
+                  loading={loadingCosts}
+                />
 
               </Card.Body>
             </Card>
@@ -1172,6 +1380,21 @@ const handleSchedule = async () => {
                 )}
               </Card.Body>
             </Card>
+
+            {/* Pre-Deployment Cost & Free-Tier Summary reflecting chosen Configuration */}
+            <div style={{ maxWidth: '760px', margin: '1.25rem auto 0' }}>
+              <TrafficAssumptionsBar
+                assumptions={costAssumptions}
+                onChange={setCostAssumptions}
+                compact
+              />
+              <CostBreakdownCard
+                estimate={selectedCostEstimate}
+                loading={loadingSelectedCost}
+                title="Pre-Deployment Cost & Free-Tier Summary"
+              />
+            </div>
+
             <div className="mt-4">
               {!showTimePicker ? (
                 <div className="d-flex gap-3 justify-content-center">

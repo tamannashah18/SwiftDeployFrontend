@@ -30,6 +30,8 @@ import { DockerRealtimeProvider } from './Contexts/DockerRealtimeContext';
 import TermsAndConditions from './Pages/TermsAndConditions';
 import DatabaseDeployments from './Pages/DatabaseDeployments';
 import DockerManagement from './Pages/DockerManagement';
+import CostDashboard from './Pages/CostDashboard';
+import Monitoring from './Pages/Monitoring';
 
 function App() {
   const AuthCallbackWrapper = () => {
@@ -53,8 +55,10 @@ function App() {
           <Route path="/projects" element={<Projects />} />
           <Route path="/new-project" element={<NewProject />} />
           <Route path="/deployments" element={<Deployments />} />
+          <Route path="/monitoring" element={<Monitoring />} />
           <Route path="/database-deployments" element={<DatabaseDeployments />} />
           <Route path="/docker" element={<DockerManagement />} />
+          <Route path="/cost-estimator" element={<CostDashboard />} />
           <Route path="/deployment/:projectId" element={<DeploymentMonitor />} />
           <Route path="/deployment-detail/:id" element={<DeploymentDetail />} />
           <Route path="/project/:id" element={<ProjectDetail />} />

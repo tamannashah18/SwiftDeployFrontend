@@ -12,6 +12,7 @@ const HUB_URL = 'http://localhost:5280/deploymentHub';
  */
 export function useDeploymentNotifications(userId) {
   const [notifications, setNotifications] = useState([]);
+  const [lastStatusEvent, setLastStatusEvent] = useState(null);
   const connectionRef = useRef(null);
 
   useEffect(() => {
@@ -45,6 +46,8 @@ export function useDeploymentNotifications(userId) {
     });
 
     connection.on('DeploymentStatusUpdated', (payload) => {
+      setLastStatusEvent({ ...payload, receivedAt: Date.now() });
+
       const status = payload.status?.toLowerCase();
       // Only show a toast for terminal states — skip pure progress updates
       if (status !== 'completed' && status !== 'failed') return;
@@ -62,6 +65,17 @@ export function useDeploymentNotifications(userId) {
           ? prev.map((n) => n.id === notification.id ? notification : n)
           : [notification, ...prev];
       });
+    });
+
+    connection.on('AppHealthAlert', (payload) => {
+      const notification = {
+        id: `health-${payload.monitorId}-${Date.now()}`,
+        type: 'health',
+        ...payload,
+        completedAt: payload.detectedAt || new Date().toISOString(),
+        receivedAt: new Date(),
+      };
+      setNotifications((prev) => [notification, ...prev]);
     });
 
     connection.onreconnecting(() =>
@@ -88,5 +102,5 @@ export function useDeploymentNotifications(userId) {
 
   const clearNotifications = () => setNotifications([]);
 
-  return { notifications, dismissNotification, clearNotifications };
+  return { notifications, lastStatusEvent, dismissNotification, clearNotifications };
 }

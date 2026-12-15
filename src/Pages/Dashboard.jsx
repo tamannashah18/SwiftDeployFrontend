@@ -4,7 +4,7 @@ import { NavigationBar } from '../Components/NavigationBar';
 import DockerEngineStatusCard from '../Components/docker/DockerEngineStatusCard';
 import { startGitHubLogin, startNetlifyLogin, getUserTokens, disconnectPlatform } from '../api/auth';
 import { getConnectedProviders } from '../api/databaseDeployments';
-import { getUserProjects } from '../api/deployments';
+import { getUserProjects, syncUserDeployments } from '../api/deployments';
 import { FaGithub, FaNetworkWired, FaCloudflare, FaRocket, FaTachometerAlt, FaAws, FaGoogle, FaMicrosoft, FaServer, FaTrain, FaDatabase } from 'react-icons/fa';
 import { SiNetlify, SiVercel } from 'react-icons/si';
 import '../css/Responsive.css';
@@ -63,6 +63,7 @@ function Dashboard() {
         setConnectedPlatforms(platformStates);
 
         if (userData?.id) {
+          syncUserDeployments();
           const projectsData = await getUserProjects(userData.id);
           setProjects(projectsData.projects || []);
         }

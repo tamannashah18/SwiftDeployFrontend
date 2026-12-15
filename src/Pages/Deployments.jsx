@@ -141,7 +141,7 @@ function Deployments() {
               <option value="vercel">Vercel</option>
               <option value="netlify">Netlify</option>
               <option value="cloudflare">Cloudflare</option>
-              <option value="github">GitHub Pages</option>
+              <option value="githubpages">GitHub Pages</option>
               <option value="aws">AWS</option>
               <option value="gcp">GCP</option>
               <option value="azure">Azure</option>
@@ -232,15 +232,27 @@ function Deployments() {
                     {deployment.repoId || 'No repository'}
                   </div>
                   <div className="project-info-row">
-                    <span className={`badge ${getStatusBadge(deployment.status)}`}>
-                      {deployment.status ? deployment.status.charAt(0).toUpperCase() + deployment.status.slice(1) : 'Unknown'}
-                    </span>
+                    <div className="d-flex align-items-center gap-2 flex-wrap">
+                      <span className={`badge ${getStatusBadge(deployment.status)}`}>
+                        {deployment.status ? deployment.status.charAt(0).toUpperCase() + deployment.status.slice(1) : 'Unknown'}
+                      </span>
+                      {['auto-push', 'startup-sync', 'poll-sync', 'login-sync'].includes(deployment.triggerSource) && (
+                        <span className="badge" style={{ backgroundColor: '#6c3fb5' }}>
+                          {deployment.triggerSource === 'auto-push' ? 'Auto-Push' : 'Auto-Sync'}
+                        </span>
+                      )}
+                    </div>
                     <span className="badge bg-info">
                       {deployment.deployedAt 
                         ? new Date(deployment.deployedAt).toLocaleDateString()
                         : 'N/A'}
                     </span>
                   </div>
+                  {deployment.commitSha && (
+                    <div style={{ marginTop: '0.4rem', color: '#b8a3d9', fontSize: '0.8rem', fontFamily: 'monospace' }}>
+                      Commit: {deployment.commitSha.slice(0, 7)}
+                    </div>
+                  )}
                   {deployment.platform && (
                     <div className="project-info-row" style={{ marginTop: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                       {PlatformIcon && (

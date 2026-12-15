@@ -7,7 +7,8 @@
 
 /* Main Content Layout */
 .project-main-content {
-  margin-left: 5rem; /* Match navbar width */
+  margin-left: 5rem;
+  /* Match navbar width */
   padding: 2rem;
   min-height: calc(100vh - 4rem);
   width: calc(100% - 5rem);
@@ -404,8 +405,15 @@
 }
 
 @keyframes pulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.5; }
+
+  0%,
+  100% {
+    opacity: 1;
+  }
+
+  50% {
+    opacity: 0.5;
+  }
 }
 
 .info-label-enhanced {
@@ -623,7 +631,8 @@
     width: 100%;
   }
 
-  .btn-deploy, .btn-delete {
+  .btn-deploy,
+  .btn-delete {
     width: 100%;
     justify-content: center;
   }
@@ -659,7 +668,8 @@
 
 /* Ensure content doesn't go under the fixed navbar */
 .main-content {
-  margin-left: 5rem; /* Match navbar width */
+  margin-left: 5rem;
+  /* Match navbar width */
   padding: 2rem;
   min-height: calc(100vh - 4rem);
   width: calc(100% - 5rem);
@@ -672,7 +682,8 @@
     margin-left: 0;
     width: 100%;
     padding: 1rem;
-    padding-bottom: 6rem; /* Extra space for bottom navbar */
+    padding-bottom: 6rem;
+    /* Extra space for bottom navbar */
   }
 }
 
@@ -752,8 +763,10 @@
 /* LEFT: 38% of available width — no artificial max-width cap */
 .config-sidebar {
   flex: 0 0 38%;
-  min-width: 220px;         /* prevent collapse on very narrow screens */
-  max-width: none;          /* ← was 400px — removed */
+  min-width: 220px;
+  /* prevent collapse on very narrow screens */
+  max-width: none;
+  /* ← was 400px — removed */
   background: rgba(13, 0, 26, 0.6);
   border: 1px solid rgba(108, 63, 181, 0.3);
   border-radius: 12px;
@@ -801,8 +814,14 @@
   scrollbar-color: rgba(108, 63, 181, 0.3) transparent;
 }
 
-.config-sidebar-list::-webkit-scrollbar       { width: 4px; }
-.config-sidebar-list::-webkit-scrollbar-thumb { background: rgba(108, 63, 181, 0.35); border-radius: 2px; }
+.config-sidebar-list::-webkit-scrollbar {
+  width: 4px;
+}
+
+.config-sidebar-list::-webkit-scrollbar-thumb {
+  background: rgba(108, 63, 181, 0.35);
+  border-radius: 2px;
+}
 
 .config-sidebar-item {
   display: flex;
@@ -814,7 +833,9 @@
   gap: 0.45rem;
 }
 
-.config-sidebar-item:last-child { border-bottom: none; }
+.config-sidebar-item:last-child {
+  border-bottom: none;
+}
 
 .config-sidebar-item:hover {
   background: rgba(108, 63, 181, 0.13);
@@ -845,7 +866,10 @@
   min-width: 0;
 }
 
-.config-sidebar-item.active .config-file-name { color: #ffffff; font-weight: 600; }
+.config-sidebar-item.active .config-file-name {
+  color: #ffffff;
+  font-weight: 600;
+}
 
 .config-status-badge {
   font-size: 0.62rem !important;
@@ -950,27 +974,38 @@
 
 /* ── Skeleton loader ─────────────────────────────────────────────────────────── */
 @keyframes config-shimmer {
-  0%   { background-position: -600px 0; }
-  100% { background-position:  600px 0; }
+  0% {
+    background-position: -600px 0;
+  }
+
+  100% {
+    background-position: 600px 0;
+  }
 }
 
 .config-skeleton {
   height: 1rem;
   border-radius: 6px;
-  background: linear-gradient(
-    90deg,
-    rgba(108, 63, 181, 0.08) 25%,
-    rgba(108, 63, 181, 0.18) 50%,
-    rgba(108, 63, 181, 0.08) 75%
-  );
+  background: linear-gradient(90deg,
+      rgba(108, 63, 181, 0.08) 25%,
+      rgba(108, 63, 181, 0.18) 50%,
+      rgba(108, 63, 181, 0.08) 75%);
   background-size: 600px 100%;
   animation: config-shimmer 1.5s infinite linear;
   margin-bottom: 0.6rem;
 }
 
-.config-skeleton-line     { width: 100%; }
-.config-skeleton-line--sm { width: 55%; }
-.config-skeleton-line--md { width: 75%; }
+.config-skeleton-line {
+  width: 100%;
+}
+
+.config-skeleton-line--sm {
+  width: 55%;
+}
+
+.config-skeleton-line--md {
+  width: 75%;
+}
 
 /* Skeleton list item */
 .config-skeleton-item {
@@ -1008,5 +1043,3 @@
     gap: 0.75rem;
   }
 }
-
-

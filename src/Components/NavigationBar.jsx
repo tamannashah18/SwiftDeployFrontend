@@ -6,7 +6,7 @@ import { FaTerminal } from "react-icons/fa6";
 import { PiGitForkLight } from "react-icons/pi";
 import { GoQuestion } from "react-icons/go";
 import { FiLogOut } from "react-icons/fi";
-import { FaDatabase, FaDocker } from "react-icons/fa";
+import { FaDatabase, FaDocker, FaChartPie, FaHeartbeat } from "react-icons/fa";
 import { useAuth } from "../Contexts/AuthContext";
 
 import "../css/NavBar.css";
@@ -64,6 +64,14 @@ export const NavigationBar = () => {
             </div>
 
             <div
+              className={`iconify-icon ${isActive('/monitoring') ? 'active' : ''}`}
+              onClick={() => navigate('/monitoring')}
+              title="Health & Monitoring"
+            >
+              <FaHeartbeat />
+            </div>
+
+            <div
               className={`iconify-icon ${isActive('/database-deployments') ? 'active' : ''}`}
               onClick={() => navigate('/database-deployments')}
               title="Databases"
@@ -78,6 +86,14 @@ export const NavigationBar = () => {
               aria-label="Docker"
             >
               <FaDocker />
+            </div>
+
+            <div
+              className={`iconify-icon ${isActive('/cost-estimator') ? 'active' : ''}`}
+              onClick={() => navigate('/cost-estimator')}
+              title="Cost & Usage"
+            >
+              <FaChartPie />
             </div>
 
             <div
