@@ -2,15 +2,24 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { Card, Button, Spinner, Alert, Badge } from 'react-bootstrap';
 import { ArrowLeft } from 'react-bootstrap-icons';
-import { FaRocket, FaGithub, FaExternalLinkAlt, FaTrash, FaCloudflare } from 'react-icons/fa';
+import { FaRocket, FaGithub, FaExternalLinkAlt, FaTrash, FaCloudflare, FaBalanceScale, FaChartPie } from 'react-icons/fa';
 import { SiNetlify, SiVercel } from 'react-icons/si';
 import { getProjectDetails, deleteProject, regenerateConfig, getDeploymentsByRepoId, getLatestDeployment, getFileContent, getScheduledDeployments, getProjectConfigurations, getProjectConfigurationFile, regenerateProjectConfiguration, previewProjectConfiguration } from '../api/deployments';
+import {
+  getProjectCostAndUsage,
+  saveProjectAssumptions,
+  comparePlatformsCost,
+  getDefaultStarterAssumptions,
+} from '../api/costEstimation';
 import { NavigationBar } from '../Components/NavigationBar';
 import DeploymentModal from '../Components/DeploymentModal';
 import DeploymentMonitorEmbedded from '../Components/DeploymentMonitorEmbedded';
 import ConfigViewer from '../Components/ConfigViewer';
 import ConfigRegenModal from '../Components/ConfigRegenModal';
 import DeploymentLogsEmbedded from '../Components/DeploymentLogsEmbedded';
+import TrafficAssumptionsBar from '../Components/CostEstimation/TrafficAssumptionsBar';
+import CostBreakdownCard from '../Components/CostEstimation/CostBreakdownCard';
+import CostComparisonTable from '../Components/CostEstimation/CostComparisonTable';
 import { FaClock, FaCalendarAlt } from 'react-icons/fa';
 import { useDeploymentNotifications } from '../hooks/useDeploymentNotifications';
 import '../css/ProjectDetail.css';
@@ -48,10 +57,88 @@ const ProjectDetail = () => {
   const [loadingRegenPreview, setLoadingRegenPreview] = useState(false);
   const [regenPreviewError, setRegenPreviewError] = useState(null);
 
+  // States for Post-Deployment Cost & Usage Tab
+  const [costAssumptions, setCostAssumptions] = useState(() => getDefaultStarterAssumptions());
+  const [projectCostData, setProjectCostData] = useState(null);
+  const [loadingProjectCost, setLoadingProjectCost] = useState(false);
+  const [savingAssumptions, setSavingAssumptions] = useState(false);
+  const [assumptionsSavedMsg, setAssumptionsSavedMsg] = useState('');
+  const [showAltComparison, setShowAltComparison] = useState(false);
+  const [altPlatformEstimates, setAltPlatformEstimates] = useState([]);
+  const [loadingAltComparison, setLoadingAltComparison] = useState(false);
+
+  useEffect(() => {
+    if (project?.savedUsageAssumptions) {
+      setCostAssumptions((prev) => ({
+        ...prev,
+        ...project.savedUsageAssumptions,
+      }));
+    }
+  }, [project?.savedUsageAssumptions]);
+
+  useEffect(() => {
+    const projId = project?.id || project?._id || id;
+    if (activeTab !== 'cost' || !projId) return;
+
+    const timer = setTimeout(async () => {
+      setLoadingProjectCost(true);
+      try {
+        const data = await getProjectCostAndUsage(projId, costAssumptions);
+        setProjectCostData(data);
+      } catch (err) {
+        console.warn('Failed to fetch project cost and usage:', err);
+      } finally {
+        setLoadingProjectCost(false);
+      }
+    }, 250);
+
+    return () => clearTimeout(timer);
+  }, [activeTab, project?.id, project?._id, id, costAssumptions]);
+
+  useEffect(() => {
+    const projId = project?.id || project?._id || id;
+    if (activeTab !== 'cost' || !showAltComparison || !projId) return;
+
+    const timer = setTimeout(async () => {
+      setLoadingAltComparison(true);
+      try {
+        const list = await comparePlatformsCost({
+          projectId: projId,
+          repoId: project?.repoId || null,
+          branch: project?.branch || 'main',
+          assumptions: costAssumptions,
+        });
+        setAltPlatformEstimates(Array.isArray(list) ? list : []);
+      } catch (err) {
+        console.warn('Failed to compare alternative platforms:', err);
+      } finally {
+        setLoadingAltComparison(false);
+      }
+    }, 250);
+
+    return () => clearTimeout(timer);
+  }, [activeTab, showAltComparison, project?.id, project?._id, project?.repoId, id, costAssumptions]);
+
+  const handleSaveProjectAssumptions = async () => {
+    const projId = project?.id || project?._id || id;
+    if (!projId) return;
+    setSavingAssumptions(true);
+    setAssumptionsSavedMsg('');
+    try {
+      await saveProjectAssumptions(projId, costAssumptions);
+      setAssumptionsSavedMsg('Traffic assumptions saved to this project.');
+      setTimeout(() => setAssumptionsSavedMsg(''), 3500);
+    } catch (err) {
+      console.error('Failed to save assumptions:', err);
+    } finally {
+      setSavingAssumptions(false);
+    }
+  };
+
 
   // Get userId for SignalR subscription
   const userId = (() => { try { return JSON.parse(localStorage.getItem('user'))?.id || JSON.parse(localStorage.getItem('user'))?.userId || JSON.parse(localStorage.getItem('user'))?._id; } catch { return null; } })();
-  const { notifications } = useDeploymentNotifications(userId);
+  const { notifications, lastStatusEvent } = useDeploymentNotifications(userId);
   const prevNotifCount = useRef(0);
 
   // ⭐ 1. Fetch project details on mount
@@ -59,25 +146,42 @@ const ProjectDetail = () => {
     fetchProjectDetails();
   }, [id]);
 
-  // ⭐ 2. Initialize deployment info from project
+  // ⭐ 2. Initialize deployment info from project (only during active manual deploy modal session)
   useEffect(() => {
-    if (project && project._id && !deploymentInfo) {
-      if (project.deploymentUrl || project.status) {
-        setDeploymentInfo({
-          projectId: project._id,
-          deploymentUrl: project.deploymentUrl,
-          githubRepoUrl: project.githubRepoUrl,
-          status: project.status
-        });
-      }
+    const projId = project?.id || project?._id;
+    if (project && projId && !deploymentInfo && project.status === 'Deploying') {
+      setDeploymentInfo({
+        projectId: projId,
+        deploymentUrl: project.deploymentUrl,
+        githubRepoUrl: project.githubRepoUrl || (project.repoId ? `https://github.com/${project.repoId}` : null),
+        status: project.status
+      });
     }
   }, [project]);
 
-  // ⭐ SignalR: Auto-refresh history when webhook fires a DeploymentStatusUpdated event
+  // ⭐ SignalR: Auto-refresh project, latest deployment, and history on any DeploymentStatusUpdated event
+  useEffect(() => {
+    if (!lastStatusEvent) return;
+    const projId = project?.id || project?._id || id;
+    if (lastStatusEvent.projectId && projId && lastStatusEvent.projectId !== projId) return;
+
+    fetchProjectDetails();
+    fetchLatestDeployment();
+    if (project?.repoId) {
+      getDeploymentsByRepoId(project.repoId)
+        .then(deployments => {
+          if (Array.isArray(deployments)) setAllDeployments(deployments);
+          else if (deployments) setAllDeployments([deployments]);
+        })
+        .catch(console.warn);
+    }
+  }, [lastStatusEvent]);
+
   useEffect(() => {
     if (notifications.length > prevNotifCount.current && project?.repoId) {
       prevNotifCount.current = notifications.length;
-      // A new event arrived — re-fetch the deployment history
+      fetchProjectDetails();
+      fetchLatestDeployment();
       getDeploymentsByRepoId(project.repoId)
         .then(deployments => {
           if (Array.isArray(deployments)) setAllDeployments(deployments);
@@ -183,7 +287,7 @@ const ProjectDetail = () => {
             path: parts.slice(3).join('/')
           };
         }
-      } 
+      }
       // Handle GitHub blob URLs
       else {
         const urlObj = new URL(url);
@@ -212,7 +316,7 @@ const ProjectDetail = () => {
       setError('');
       fetchLatestDeployment();
       let configUrl = latestDeployment?.configFileUrl;
-      
+
       if (!configUrl && project?.repoId) {
         try {
           console.log('Fetching deployments by repoId for configuration:', project.repoId);
@@ -259,14 +363,14 @@ const ProjectDetail = () => {
         return;
       }
 
-       console.log('Fetching config from URL (final):', configUrl);
-       const { owner, repo, path } = parseGitHubUrl(configUrl);
-       console.log('Parsed URL for config:', { owner, repo, path });
-       if (path) {
-         setConfigFilePath(path);
-       } else {
-         setConfigFilePath('');
-       }
+      console.log('Fetching config from URL (final):', configUrl);
+      const { owner, repo, path } = parseGitHubUrl(configUrl);
+      console.log('Parsed URL for config:', { owner, repo, path });
+      if (path) {
+        setConfigFilePath(path);
+      } else {
+        setConfigFilePath('');
+      }
 
       if (owner && repo && path) {
         console.log('Fetching file content for configuration...');
@@ -344,12 +448,12 @@ const ProjectDetail = () => {
 
     try {
       const projectIdToUse =
-    project?._id ||     // Mongo ID (correct)
-    project?.id ||
-    project?.projectId ||
-    id;
+        project?._id ||     // Mongo ID (correct)
+        project?.id ||
+        project?.projectId ||
+        id;
 
-  console.log("FINAL DELETE ID:", projectIdToUse);
+      console.log("FINAL DELETE ID:", projectIdToUse);
 
       await deleteProject(id);
       navigate('/projects');
@@ -362,31 +466,31 @@ const ProjectDetail = () => {
   const handleRegenerateConfig = async () => {
     console.log('Current project config:', project?.config);
     console.log('Current project object:', project);
-  
+
     if (!window.confirm('Are you sure you want to regenerate the configuration? This will overwrite the existing configuration file.')) {
       return;
     }
-  
+
     try {
       setLoadingConfig(true);
       setError('');
-      
+
       // Get project name from multiple possible sources
-      const projectName = 
+      const projectName =
         (project?.projectName && project.projectName.trim()) ||
         (project?.ProjectName && project.ProjectName.trim()) ||
         (project?.config?.ProjectName && project.config.ProjectName.trim()) ||
         (project?.config?.projectName && project.config.projectName.trim()) ||
         (project?.name && project.name.trim()) ||
         'Deployed Project';
-      
+
       // Validate that ProjectName is not empty
       if (!projectName || projectName.trim() === '') {
         setError('Project name is required but not found. Please ensure the project has a valid name.');
         setLoadingConfig(false);
         return;
       }
-      
+
       // ⭐ BUILD COMPLETE CONFIG OBJECT matching backend CommonConfig structure
       const configToSend = {
         ProjectName: projectName.trim(),
@@ -402,23 +506,23 @@ const ProjectDetail = () => {
         ...(project?.config?.Redirects && { Redirects: project.config.Redirects }),
         ...(project?.config?.Headers && { Headers: project.config.Headers })
       };
-      
+
       console.log('Project name resolved to:', projectName);
       console.log('Regenerating config with:', configToSend);
       console.log('Project ID being sent:', id);
       console.log('Full project object:', project);
-      
+
       // ⭐ USE THE CORRECT PROJECT ID
       // Try different ID fields that might exist
       const projectIdToUse = project?._id || project?.id || project?.projectId || project?.ProjectId || id;
-      
+
       console.log('Using project ID:', projectIdToUse);
-      
+
       await regenerateConfig(projectIdToUse, configToSend);
-      
+
       // Refresh project details
       await fetchProjectDetails();
-      
+
       // Refresh config content if URL exists
       if (project?.configFileUrl) {
         const { owner, repo, path } = parseGitHubUrl(project.configFileUrl);
@@ -427,7 +531,7 @@ const ProjectDetail = () => {
           setConfigContent(content);
         }
       }
-      
+
       alert('Configuration regenerated successfully!');
     } catch (err) {
       const errorMessage = err.response?.data?.message || err.message || 'Unknown error';
@@ -579,9 +683,11 @@ const ProjectDetail = () => {
             <p className="project-description">{project.description || 'No description available'}</p>
           </div>
           <div className="project-actions">
-            <Badge bg={getStatusBadge(project.status)} className="status-badge">
-              {project.status}
-            </Badge>
+            {(latestDeployment?.status || project.status) && (
+              <Badge bg={getStatusBadge(latestDeployment?.status || project.status)} className="status-badge">
+                {latestDeployment?.status || project.status}
+              </Badge>
+            )}
             <Button
               variant="primary"
               onClick={() => setShowDeployModal(true)}
@@ -599,35 +705,41 @@ const ProjectDetail = () => {
         )}
 
         <div className="project-tabs">
-          <div 
+          <div
             className={`tab ${activeTab === 'overview' ? 'active' : ''}`}
             onClick={() => setActiveTab('overview')}
           >
             Overview
           </div>
-          <div 
+          <div
             className={`tab ${activeTab === 'deployment' ? 'active' : ''}`}
             onClick={() => setActiveTab('deployment')}
           >
             Deployment Info
           </div>
-          <div 
+          <div
             className={`tab ${activeTab === 'logs' ? 'active' : ''}`}
             onClick={() => setActiveTab('logs')}
           >
             Deployment Logs
           </div>
-          <div 
+          <div
             className={`tab ${activeTab === 'configuration' ? 'active' : ''}`}
             onClick={() => setActiveTab('configuration')}
           >
             Configuration
           </div>
-          <div 
+          <div
             className={`tab ${activeTab === 'upcoming' ? 'active' : ''}`}
             onClick={() => setActiveTab('upcoming')}
           >
             Upcoming Deployments
+          </div>
+          <div
+            className={`tab ${activeTab === 'cost' ? 'active' : ''}`}
+            onClick={() => setActiveTab('cost')}
+          >
+            Cost & Usage
           </div>
         </div>
 
@@ -650,18 +762,18 @@ const ProjectDetail = () => {
                       </div>
                       <div className="info-value-enhanced">
                         {latestDeployment?.platform === 'netlify' ? 'Netlify' :
-                         latestDeployment?.platform === 'vercel' ? 'Vercel' :
-                         latestDeployment?.platform === 'cloudflare' ? 'Cloudflare' :
-                         latestDeployment?.platform || project.platform || 'N/A'}
+                          latestDeployment?.platform === 'vercel' ? 'Vercel' :
+                            latestDeployment?.platform === 'cloudflare' ? 'Cloudflare' :
+                              latestDeployment?.platform || project.platform || 'N/A'}
                       </div>
                     </div>
                     <div className="info-item-enhanced">
                       <div className="info-icon-label">
                         <div className="status-indicator" style={{
                           backgroundColor: (latestDeployment?.status || project.status) === 'Completed' ? '#10b981' :
-                                         (latestDeployment?.status || project.status) === 'completed' ? '#10b981' :
-                                         (latestDeployment?.status || project.status) === 'Failed' ? '#ef4444' :
-                                         (latestDeployment?.status || project.status) === 'failed' ? '#ef4444' : '#f59e0b'
+                            (latestDeployment?.status || project.status) === 'completed' ? '#10b981' :
+                              (latestDeployment?.status || project.status) === 'Failed' ? '#ef4444' :
+                                (latestDeployment?.status || project.status) === 'failed' ? '#ef4444' : '#f59e0b'
                         }}></div>
                         <span className="info-label-enhanced">Status</span>
                       </div>
@@ -674,10 +786,10 @@ const ProjectDetail = () => {
                     <div className="info-item-enhanced">
                       <div className="info-icon-label">
                         <svg className="info-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
-                          <rect x="3" y="4" width="18" height="18" rx="2" ry="2" strokeWidth="2"/>
-                          <line x1="16" y1="2" x2="16" y2="6" strokeWidth="2"/>
-                          <line x1="8" y1="2" x2="8" y2="6" strokeWidth="2"/>
-                          <line x1="3" y1="10" x2="21" y2="10" strokeWidth="2"/>
+                          <rect x="3" y="4" width="18" height="18" rx="2" ry="2" strokeWidth="2" />
+                          <line x1="16" y1="2" x2="16" y2="6" strokeWidth="2" />
+                          <line x1="8" y1="2" x2="8" y2="6" strokeWidth="2" />
+                          <line x1="3" y1="10" x2="21" y2="10" strokeWidth="2" />
                         </svg>
                         <span className="info-label-enhanced">Created</span>
                       </div>
@@ -696,8 +808,8 @@ const ProjectDetail = () => {
                     <div className="info-item-enhanced">
                       <div className="info-icon-label">
                         <svg className="info-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
-                          <circle cx="12" cy="12" r="10" strokeWidth="2"/>
-                          <polyline points="12 6 12 12 16 14" strokeWidth="2"/>
+                          <circle cx="12" cy="12" r="10" strokeWidth="2" />
+                          <polyline points="12 6 12 12 16 14" strokeWidth="2" />
                         </svg>
                         <span className="info-label-enhanced">Last Updated</span>
                       </div>
@@ -717,6 +829,49 @@ const ProjectDetail = () => {
                         }) : 'N/A'}
                       </div>
                     </div>
+                    <div className="info-item-enhanced">
+                      <div className="info-icon-label">
+                        <div className="status-indicator" style={{
+                          backgroundColor: project.ciCdEnabled ? '#10b981' : '#6b7280'
+                        }}></div>
+                        <span className="info-label-enhanced">CI/CD Auto-Deploy</span>
+                      </div>
+                      <div className="info-value-enhanced d-flex align-items-center gap-2 flex-wrap">
+                        <Badge bg={project.ciCdEnabled ? 'success' : 'secondary'} className="status-badge-enhanced">
+                          {project.ciCdEnabled ? 'Active' : 'Not Configured'}
+                        </Badge>
+                        {project.ciCdEnabled && (
+                          <span style={{ fontSize: '0.8rem', color: '#b8a3d9' }}>
+                            {project.nativeGitConnected ? 'Native Git' : 'Webhook'} • {project.branch || 'main'}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <div className="info-item-enhanced">
+                      <div className="info-icon-label">
+                        <FaGithub className="info-icon" />
+                        <span className="info-label-enhanced">Last Auto-Deploy</span>
+                      </div>
+                      <div className="info-value-enhanced">
+                        {project.lastAutoDeployAt ? (
+                          <div>
+                            <span>{new Date(project.lastAutoDeployAt).toLocaleString()}</span>
+                            {project.lastCommitSha && (
+                              <div style={{ fontSize: '0.8rem', color: '#b8a3d9', fontFamily: 'monospace' }}>
+                                Commit: {project.lastCommitSha.slice(0, 7)}
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          <span style={{ color: '#b8a3d9', fontSize: '0.95rem' }}>Awaiting first push</span>
+                        )}
+                        {project.lastAutoDeployError && (
+                          <div style={{ fontSize: '0.8rem', color: '#fca5a5', marginTop: '0.25rem' }}>
+                            Last error: {project.lastAutoDeployError}
+                          </div>
+                        )}
+                      </div>
+                    </div>
                   </div>
                 </Card.Body>
               </Card>
@@ -724,8 +879,8 @@ const ProjectDetail = () => {
               <div className="danger-zone">
                 <h5>Danger Zone</h5>
                 <p>Once you delete a project, there is no going back. Please be certain.</p>
-                <Button 
-                  variant="outline-danger" 
+                <Button
+                  variant="outline-danger"
                   onClick={handleDelete}
                   className="delete-button"
                 >
@@ -769,62 +924,61 @@ const ProjectDetail = () => {
                 />
               ) : (
                 <>
-                  {project.githubRepoUrl && (
+                  {(project.githubRepoUrl || project.repoId) && (
                     <Card className="mb-4">
                       <Card.Body>
                         <div className="d-flex align-items-center mb-3">
                           <FaGithub className="me-2" size={20} />
                           <h5 className="mb-0">GitHub Repository</h5>
                         </div>
-                        <a 
-                          href={project.githubRepoUrl} 
-                          target="_blank" 
+                        <a
+                          href={project.githubRepoUrl || `https://github.com/${project.repoId}`}
+                          target="_blank"
                           rel="noopener noreferrer"
                           className="deployment-link"
                         >
-                          {project.githubRepoName || project.githubRepoUrl}
+                          {project.githubRepoName || project.repoId || project.githubRepoUrl}
                           <FaExternalLinkAlt className="ms-2" size={12} />
                         </a>
                       </Card.Body>
                     </Card>
                   )}
 
-                  {project.deploymentUrl && (
+                  {(project.deploymentUrl || latestDeployment?.serviceUrl) && (
                     <Card className="mb-4">
                       <Card.Body>
-                        <h5 className="mb-3">Deployment URL</h5>
-                        <a 
-                          href={project.deploymentUrl} 
-                          target="_blank" 
+                        <h5 className="mb-3">Live Production URL</h5>
+                        <a
+                          href={project.deploymentUrl || latestDeployment?.serviceUrl}
+                          target="_blank"
                           rel="noopener noreferrer"
                           className="deployment-link"
                         >
-                          {project.deploymentUrl}
+                          {project.deploymentUrl || latestDeployment?.serviceUrl}
                           <FaExternalLinkAlt className="ms-2" size={12} />
                         </a>
-                        {project.status === 'Completed' && (
-                          <Button 
-                            variant="primary" 
-                            className="mt-3"
-                            onClick={() => window.open(project.deploymentUrl, '_blank')}
+                        <div className="mt-3">
+                          <Button
+                            variant="primary"
+                            onClick={() => window.open(project.deploymentUrl || latestDeployment?.serviceUrl, '_blank')}
                           >
                             View Live Site
                           </Button>
-                        )}
+                        </div>
                       </Card.Body>
                     </Card>
                   )}
 
-                  {project.status === 'Failed' && (
+                  {(project.status === 'Failed' || project.lastAutoDeployStatus === 'failed') && (
                     <Alert variant="danger">
                       <strong>Deployment Failed</strong>
                       <p className="mb-0 mt-2">
-                        The deployment encountered an error. Please check your configuration and try again.
+                        {project.lastAutoDeployError || 'The deployment encountered an error. Please check your configuration and logs.'}
                       </p>
                     </Alert>
                   )}
 
-                  {!project.githubRepoUrl && !project.deploymentUrl && (
+                  {!project.githubRepoUrl && !project.repoId && !project.deploymentUrl && !latestDeployment?.serviceUrl && (
                     <Alert variant="info">
                       No deployment information available. Click "Deploy" to start a new deployment.
                     </Alert>
@@ -848,7 +1002,7 @@ const ProjectDetail = () => {
                       const isSuccess = statusLower === 'completed' || statusLower === 'success';
                       const isFailed = statusLower === 'failed' || statusLower === 'error';
                       const deployedAt = deployment.deployedAt ? new Date(deployment.deployedAt) : null;
-                      
+
                       const getPlatformInfo = (platform) => {
                         if (!platform) return { name: 'Unknown', icon: null };
                         const platformLower = platform.toLowerCase();
@@ -866,10 +1020,10 @@ const ProjectDetail = () => {
                             return { name: platform.charAt(0).toUpperCase() + platform.slice(1), icon: null };
                         }
                       };
-                      
+
                       const platformInfo = getPlatformInfo(deployment.platform);
                       const PlatformIcon = platformInfo.icon;
-                      
+
                       return (
                         <Card
                           key={deploymentId || index}
@@ -887,19 +1041,29 @@ const ProjectDetail = () => {
                         >
                           <Card.Body style={{ width: '100%', padding: '1.25rem', boxSizing: 'border-box' }}>
                             <div className="d-flex align-items-center justify-content-between mb-3">
-                              <Badge
-                                bg={isSuccess ? 'success' : isFailed ? 'danger' : 'secondary'}
-                                style={{ fontSize: '1rem', padding: '0.5rem 1rem' }}
-                              >
-                                {status.charAt(0).toUpperCase() + status.slice(1)}
-                              </Badge>
+                              <div className="d-flex align-items-center gap-2">
+                                <Badge
+                                  bg={isSuccess ? 'success' : isFailed ? 'danger' : 'secondary'}
+                                  style={{ fontSize: '1rem', padding: '0.5rem 1rem' }}
+                                >
+                                  {status.charAt(0).toUpperCase() + status.slice(1)}
+                                </Badge>
+                                {['auto-push', 'startup-sync', 'poll-sync', 'login-sync'].includes(deployment.triggerSource) && (
+                                  <Badge
+                                    bg="info"
+                                    style={{ fontSize: '0.8rem', padding: '0.35rem 0.65rem', backgroundColor: '#6c3fb5' }}
+                                  >
+                                    {deployment.triggerSource === 'auto-push' ? 'Auto-Push' : 'Auto-Sync'}
+                                  </Badge>
+                                )}
+                              </div>
                               {deployedAt && (
                                 <span style={{ color: '#ffffff', fontSize: '1rem' }}>
                                   {deployedAt.toLocaleString()}
                                 </span>
                               )}
                             </div>
-                            
+
                             {deployment.serviceUrl && (
                               <div className="mb-3">
                                 <a
@@ -930,13 +1094,25 @@ const ProjectDetail = () => {
                                 </a>
                               </div>
                             )}
-                            
+
                             {deployment.repoId && (
                               <div style={{ color: '#b8a3d9', fontSize: '0.95rem', marginBottom: '0.5rem' }}>
                                 Repo: {deployment.repoId}
                               </div>
                             )}
-                            
+
+                            {deployment.commitSha && (
+                              <div style={{ color: '#b8a3d9', fontSize: '0.88rem', marginBottom: '0.5rem', fontFamily: 'monospace' }}>
+                                Commit {deployment.commitSha.slice(0, 7)}{deployment.commitMessage ? ` — ${deployment.commitMessage}` : ''}
+                              </div>
+                            )}
+
+                            {deployment.errorMessage && (
+                              <div style={{ color: '#fca5a5', fontSize: '0.88rem', marginBottom: '0.5rem' }}>
+                                Error: {deployment.errorMessage}
+                              </div>
+                            )}
+
                             {deployment.platform && (
                               <div className="d-flex align-items-center gap-2" style={{ marginBottom: '0.5rem' }}>
                                 {PlatformIcon && (
@@ -947,7 +1123,7 @@ const ProjectDetail = () => {
                                 </span>
                               </div>
                             )}
-                            
+
                             {deploymentId && (
                               <div style={{ color: '#b8a3d9', fontSize: '0.85rem', fontFamily: 'monospace', marginTop: '0.5rem' }}>
                                 ID: {deploymentId}
@@ -969,8 +1145,8 @@ const ProjectDetail = () => {
 
           {activeTab === 'logs' && (
             <div className="deployment-logs-tab">
-              <DeploymentLogsEmbedded 
-                deploymentId={latestDeployment?.id || latestDeployment?._id || latestDeployment?.Id || deploymentInfo?.mongoDeploymentId || (allDeployments.length > 0 ? (allDeployments[0].id || allDeployments[0]._id || allDeployments[0].Id) : null)} 
+              <DeploymentLogsEmbedded
+                deploymentId={latestDeployment?.id || latestDeployment?._id || latestDeployment?.Id || deploymentInfo?.mongoDeploymentId || (allDeployments.length > 0 ? (allDeployments[0].id || allDeployments[0]._id || allDeployments[0].Id) : null)}
                 platform={latestDeployment?.platform || project?.platform}
               />
             </div>
@@ -998,9 +1174,9 @@ const ProjectDetail = () => {
                       if (isExecuted) return 'success';
                       return 'info';
                     };
-                    
+
                     return (
-                      <Card 
+                      <Card
                         key={deployment.id || index}
                         style={{
                           backgroundColor: '#2d1b4e',
@@ -1062,9 +1238,9 @@ const ProjectDetail = () => {
                     <div className="config-header-left">
                       <div className="config-icon-wrapper">
                         <svg className="config-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
-                          <circle cx="12" cy="12" r="3" strokeWidth="2"/>
-                          <path d="M12 1v6m0 6v6M1 12h6m6 0h6" strokeWidth="2"/>
-                          <path d="M4.22 4.22l4.24 4.24m7.08 0l4.24-4.24m0 15.56l-4.24-4.24m-7.08 0l-4.24 4.24" strokeWidth="2"/>
+                          <circle cx="12" cy="12" r="3" strokeWidth="2" />
+                          <path d="M12 1v6m0 6v6M1 12h6m6 0h6" strokeWidth="2" />
+                          <path d="M4.22 4.22l4.24 4.24m7.08 0l4.24-4.24m0 15.56l-4.24-4.24m-7.08 0l-4.24 4.24" strokeWidth="2" />
                         </svg>
                         <h5 className="mb-0">Project Configuration</h5>
                       </div>
@@ -1122,8 +1298,8 @@ const ProjectDetail = () => {
                     <div className="config-sidebar-empty" style={{ padding: '4rem 2rem' }}>
                       <svg width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                         style={{ opacity: 0.25, marginBottom: '1rem' }}>
-                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" strokeWidth="2"/>
-                        <polyline points="14 2 14 8 20 8" strokeWidth="2"/>
+                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" strokeWidth="2" />
+                        <polyline points="14 2 14 8 20 8" strokeWidth="2" />
                       </svg>
                       <p style={{ color: '#9ca3af', fontSize: '0.95rem', fontWeight: 600 }}>
                         No configuration files found in this repository.
@@ -1141,8 +1317,8 @@ const ProjectDetail = () => {
                       <div className="config-sidebar">
                         <div className="config-sidebar-header">
                           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-                            <polyline points="14 2 14 8 20 8"/>
+                            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                            <polyline points="14 2 14 8 20 8" />
                           </svg>
                           Config Files
                           <span style={{
@@ -1270,11 +1446,11 @@ const ProjectDetail = () => {
                           <div className="config-viewer-empty">
                             <svg width="52" height="52" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                               style={{ opacity: 0.2 }}>
-                              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" strokeWidth="1.5"/>
-                              <polyline points="14 2 14 8 20 8" strokeWidth="1.5"/>
-                              <line x1="16" y1="13" x2="8" y2="13" strokeWidth="1.5"/>
-                              <line x1="16" y1="17" x2="8" y2="17" strokeWidth="1.5"/>
-                              <polyline points="10 9 9 9 8 9" strokeWidth="1.5"/>
+                              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" strokeWidth="1.5" />
+                              <polyline points="14 2 14 8 20 8" strokeWidth="1.5" />
+                              <line x1="16" y1="13" x2="8" y2="13" strokeWidth="1.5" />
+                              <line x1="16" y1="17" x2="8" y2="17" strokeWidth="1.5" />
+                              <polyline points="10 9 9 9 8 9" strokeWidth="1.5" />
                             </svg>
                             <p style={{ fontWeight: 600, color: '#6b7280', marginBottom: 4 }}>No file selected</p>
                             <p style={{ fontSize: '0.8rem', color: '#4b5563' }}>
@@ -1288,6 +1464,135 @@ const ProjectDetail = () => {
                   )}
                 </Card.Body>
               </Card>
+            </div>
+          )}
+
+          {activeTab === 'cost' && (
+            <div className="project-cost-usage sd-cost-scope">
+              {assumptionsSavedMsg && (
+                <Alert variant="success" className="py-2 mb-3">
+                  {assumptionsSavedMsg}
+                </Alert>
+              )}
+
+              {/* Actual Post-Deployment Telemetry KPIs */}
+              <div className="row g-3 mb-3">
+                <div className="col-md-3 col-sm-6">
+                  <Card style={{ backgroundColor: '#2d1b4e', border: '1px solid #6c3fb5', borderRadius: '10px' }} className="h-100">
+                    <Card.Body className="p-3">
+                      <div style={{ color: '#b8a3d9', fontSize: '0.78rem', textTransform: 'uppercase' }}>
+                        Deploys This Month
+                      </div>
+                      <div style={{ color: '#ffffff', fontSize: '1.5rem', fontWeight: 700 }}>
+                        {projectCostData?.actualDeploysThisMonth ?? 0}
+                      </div>
+                      <div style={{ color: '#9ca3af', fontSize: '0.75rem' }}>
+                        {projectCostData?.totalDeploymentsAllTime ?? allDeployments.length} all-time deploys
+                      </div>
+                    </Card.Body>
+                  </Card>
+                </div>
+
+                <div className="col-md-3 col-sm-6">
+                  <Card style={{ backgroundColor: '#2d1b4e', border: '1px solid #6c3fb5', borderRadius: '10px' }} className="h-100">
+                    <Card.Body className="p-3">
+                      <div style={{ color: '#b8a3d9', fontSize: '0.78rem', textTransform: 'uppercase' }}>
+                        CI/CD Auto-Deploys (Mo)
+                      </div>
+                      <div style={{ color: '#b89dff', fontSize: '1.5rem', fontWeight: 700 }}>
+                        {projectCostData?.actualAutoDeploysThisMonth ?? 0}
+                      </div>
+                      <div style={{ color: '#9ca3af', fontSize: '0.75rem' }}>
+                        Webhook / auto-redeploy runs
+                      </div>
+                    </Card.Body>
+                  </Card>
+                </div>
+
+                <div className="col-md-3 col-sm-6">
+                  <Card style={{ backgroundColor: '#2d1b4e', border: '1px solid #6c3fb5', borderRadius: '10px' }} className="h-100">
+                    <Card.Body className="p-3">
+                      <div style={{ color: '#b8a3d9', fontSize: '0.78rem', textTransform: 'uppercase' }}>
+                        Shared Provider Pool
+                      </div>
+                      <div style={{ color: '#ffffff', fontSize: '1.5rem', fontWeight: 700 }}>
+                        {(projectCostData?.siblingProjectsSharingProvider ?? 0) + 1} project(s)
+                      </div>
+                      <div style={{ color: '#9ca3af', fontSize: '0.75rem' }}>
+                        {projectCostData?.accountDeploysOnProviderThisMonth ?? 0} account deploys on provider this mo
+                      </div>
+                    </Card.Body>
+                  </Card>
+                </div>
+
+                <div className="col-md-3 col-sm-6">
+                  <Card style={{ backgroundColor: '#2d1b4e', border: '1px solid #6c3fb5', borderRadius: '10px' }} className="h-100">
+                    <Card.Body className="p-3">
+                      <div style={{ color: '#b8a3d9', fontSize: '0.78rem', textTransform: 'uppercase' }}>
+                        Live Repository Metadata
+                      </div>
+                      <div style={{ color: '#ffffff', fontSize: '1.25rem', fontWeight: 700 }}>
+                        {projectCostData?.liveRepoSizeMb != null
+                          ? `${projectCostData.liveRepoSizeMb.toFixed(1)} MB`
+                          : 'Upload / Local'}
+                      </div>
+                      <div style={{ color: '#9ca3af', fontSize: '0.75rem' }}>
+                        {projectCostData?.isPrivateRepo == null
+                          ? 'Direct upload bundle'
+                          : projectCostData.isPrivateRepo
+                          ? 'Private GitHub repository'
+                          : 'Public GitHub repository'}
+                      </div>
+                    </Card.Body>
+                  </Card>
+                </div>
+              </div>
+
+              <TrafficAssumptionsBar
+                assumptions={costAssumptions}
+                onChange={setCostAssumptions}
+                showSaveButton
+                onSave={handleSaveProjectAssumptions}
+                saving={savingAssumptions}
+              />
+
+              <CostBreakdownCard
+                estimate={projectCostData?.estimate}
+                loading={loadingProjectCost}
+                title="Post-Deployment Monthly Cost & Free-Tier Quota Status"
+              />
+
+              <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3 mb-2">
+                <span style={{ color: '#b8a3d9', fontSize: '0.85rem' }}>
+                  Want to see if migrating this project to another host lowers cost or increases free-tier headroom?
+                </span>
+                <div className="d-flex gap-2">
+                  <Button
+                    size="sm"
+                    variant={showAltComparison ? 'light' : 'outline-light'}
+                    onClick={() => setShowAltComparison((prev) => !prev)}
+                    style={{ borderColor: '#b89dff', color: showAltComparison ? '#1a0033' : '#e0d6ff' }}
+                  >
+                    <FaBalanceScale className="me-1" />
+                    {showAltComparison ? 'Hide Platform Comparison' : 'Compare All Hosting Platforms'}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline-info"
+                    onClick={() => navigate('/cost-estimator')}
+                  >
+                    <FaChartPie className="me-1" /> Account Cost Dashboard
+                  </Button>
+                </div>
+              </div>
+
+              {showAltComparison && (
+                <CostComparisonTable
+                  estimates={altPlatformEstimates}
+                  loading={loadingAltComparison}
+                  selectedPlatform={projectCostData?.platform || latestDeployment?.platform || project?.platform}
+                />
+              )}
             </div>
           )}
         </div>

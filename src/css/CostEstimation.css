@@ -1,0 +1,117 @@
+/* Scoped styles for Cost Estimation components & dashboard
+   Overrides global .card and .btn rules leaked from Forms.css */
+
+.cost-dashboard-page {
+  min-height: 100vh;
+  background-color: #19102a;
+  color: #ffffff;
+  width: 100%;
+  overflow-x: hidden;
+}
+
+.cost-dashboard-main {
+  margin-left: 5rem;
+  width: calc(100% - 5rem);
+  min-width: 0;
+  padding: 2rem 2.25rem;
+  box-sizing: border-box;
+}
+
+.cost-dashboard-inner {
+  max-width: 1400px;
+  margin: 0 auto;
+  width: 100%;
+  min-width: 0;
+}
+
+@media (max-width: 767.98px) {
+  .cost-dashboard-main {
+    margin-left: 0;
+    width: 100%;
+    padding: 1.25rem 1rem 6rem;
+  }
+}
+
+/* Neutralize Forms.css global .card & .btn overrides inside cost views */
+.sd-cost-scope .card,
+.sd-cost-scope.card {
+  max-width: 100% !important;
+  width: 100% !important;
+  padding: 0 !important;
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+  background-color: #2d1b4e !important;
+  box-sizing: border-box !important;
+}
+
+.sd-cost-scope .card-body {
+  width: 100% !important;
+  box-sizing: border-box !important;
+}
+
+.sd-cost-scope .btn {
+  width: auto !important;
+  padding: 0.4rem 0.9rem;
+  font-size: 0.84rem;
+  font-weight: 500;
+}
+
+.sd-cost-scope .btn-sm {
+  padding: 0.25rem 0.65rem;
+  font-size: 0.78rem;
+}
+
+.sd-cost-scope .btn-link {
+  background-color: transparent !important;
+  padding: 0 !important;
+}
+
+.sd-cost-scope input[type="text"] {
+  margin-bottom: 0;
+}
+
+/* Clean, full-width responsive cost tables */
+.sd-cost-table {
+  width: 100% !important;
+  margin-bottom: 0 !important;
+  border-collapse: collapse;
+}
+
+.sd-cost-table thead th {
+  padding: 0.85rem 1rem !important;
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  color: #b89dff !important;
+  background-color: rgba(20, 6, 40, 0.75) !important;
+  border-bottom: 1px solid rgba(184, 157, 255, 0.22) !important;
+  white-space: nowrap;
+}
+
+.sd-cost-table tbody td {
+  padding: 0.9rem 1rem !important;
+  vertical-align: middle !important;
+  border-bottom: 1px solid rgba(184, 157, 255, 0.1) !important;
+  background-color: transparent !important;
+}
+
+.sd-cost-table tbody tr:hover td {
+  background-color: rgba(108, 63, 181, 0.18) !important;
+}
+
+.sd-plan-pill {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 2px 8px;
+  font-size: 0.7rem;
+  font-weight: 500;
+  line-height: 1.35;
+  color: #e0d6ff;
+  background-color: rgba(26, 0, 51, 0.75);
+  border: 1px solid rgba(184, 157, 255, 0.3);
+  border-radius: 6px;
+  white-space: normal;
+  max-width: 210px;
+}

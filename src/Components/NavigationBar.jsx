@@ -6,7 +6,7 @@ import { FaTerminal } from "react-icons/fa6";
 import { PiGitForkLight } from "react-icons/pi";
 import { GoQuestion } from "react-icons/go";
 import { FiLogOut } from "react-icons/fi";
-import { FaDatabase } from "react-icons/fa";
+import { FaDatabase, FaChartPie } from "react-icons/fa";
 import { useAuth } from "../Contexts/AuthContext";
 
 import "../css/NavBar.css";
@@ -66,6 +66,14 @@ export const NavigationBar = () => {
               title="Databases"
             >
               <FaDatabase />
+            </div>
+
+            <div
+              className={`iconify-icon ${isActive('/cost-estimator') ? 'active' : ''}`}
+              onClick={() => navigate('/cost-estimator')}
+              title="Cost & Usage"
+            >
+              <FaChartPie />
             </div>
 
             <div

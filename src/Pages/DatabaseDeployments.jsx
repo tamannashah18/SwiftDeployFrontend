@@ -9,6 +9,13 @@ import {
   getUserDeployments, 
   getDeploymentDetails 
 } from '../api/databaseDeployments';
+import {
+  estimatePlatformCost,
+  comparePlatformsCost,
+  getDefaultStarterAssumptions,
+} from '../api/costEstimation';
+import CostBreakdownCard from '../Components/CostEstimation/CostBreakdownCard';
+import CostComparisonTable from '../Components/CostEstimation/CostComparisonTable';
 import { 
   FaDatabase, 
   FaCheckCircle, 
@@ -19,7 +26,8 @@ import {
   FaSync, 
   FaPlug, 
   FaTerminal, 
-  FaHistory 
+  FaHistory,
+  FaBalanceScale
 } from 'react-icons/fa';
 import '../css/DatabaseDeployments.css';
 
@@ -50,6 +58,70 @@ export const DatabaseDeployments = () => {
   const [selectedDeployment, setSelectedDeployment] = useState(null);
   const [showModal, setShowModal] = useState(false);
   const [copyStatus, setCopyStatus] = useState({}); // e.g. { host: true }
+
+  // Cost & Storage-Fit Estimation state
+  const [dbCostEstimate, setDbCostEstimate] = useState(null);
+  const [loadingDbCost, setLoadingDbCost] = useState(false);
+  const [showDbComparison, setShowDbComparison] = useState(false);
+  const [dbComparisonList, setDbComparisonList] = useState([]);
+  const [loadingDbComparison, setLoadingDbComparison] = useState(false);
+
+  useEffect(() => {
+    if (activeTab !== 'deploy') return;
+    let cancelled = false;
+
+    const loadDbEstimate = async () => {
+      setLoadingDbCost(true);
+      try {
+        const est = await estimatePlatformCost({
+          platform: selectedProvider,
+          sqlFileSizeBytes: sqlFile ? sqlFile.size : null,
+          config: {
+            ProjectName: dbName || 'database',
+            Framework: selectedProvider === 'neon' ? 'postgresql' : 'mysql',
+          },
+          assumptions: getDefaultStarterAssumptions(),
+        });
+        if (!cancelled) setDbCostEstimate(est);
+      } catch (err) {
+        console.warn('Database cost estimate failed:', err);
+      } finally {
+        if (!cancelled) setLoadingDbCost(false);
+      }
+    };
+
+    loadDbEstimate();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, selectedProvider, sqlFile, dbName]);
+
+  useEffect(() => {
+    if (activeTab !== 'deploy' || !showDbComparison) return;
+    let cancelled = false;
+
+    const loadComparison = async () => {
+      setLoadingDbComparison(true);
+      try {
+        const list = await comparePlatformsCost({
+          workloadType: 'database',
+          platforms: ['neon', 'railway'],
+          sqlFileSizeBytes: sqlFile ? sqlFile.size : null,
+          assumptions: getDefaultStarterAssumptions(),
+        });
+        if (!cancelled) setDbComparisonList(Array.isArray(list) ? list : []);
+      } catch (err) {
+        console.warn('Database comparison failed:', err);
+      } finally {
+        if (!cancelled) setLoadingDbComparison(false);
+      }
+    };
+
+    loadComparison();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, showDbComparison, sqlFile]);
 
   const consoleBodyRef = useRef(null);
 
@@ -436,6 +508,47 @@ export const DatabaseDeployments = () => {
                     )}
                   </div>
                 </div>
+              </div>
+
+              {/* Pre-Deployment Database Cost & SQL Storage-Fit Estimator */}
+              <div className="col-12 mt-4">
+                <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                  <div style={{ color: '#e0d6ff', fontSize: '0.92rem', fontWeight: 600 }}>
+                    Database Cost & Free-Tier Fit Preview
+                    {sqlFile && (
+                      <span className="ms-2" style={{ color: '#86efac', fontWeight: 400, fontSize: '0.82rem' }}>
+                        • Analyzing uploaded SQL file ({(sqlFile.size / (1024 * 1024)).toFixed(2)} MB raw → ~{((sqlFile.size / (1024 * 1024)) * 1.5).toFixed(2)} MB indexed)
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowDbComparison((prev) => !prev)}
+                    className="btn btn-sm btn-outline-light"
+                    style={{ borderColor: '#b89dff', color: '#e0d6ff', fontSize: '0.8rem' }}
+                  >
+                    <FaBalanceScale className="me-1" />
+                    {showDbComparison ? 'Hide Provider Comparison' : 'Compare Neon vs. Railway'}
+                  </button>
+                </div>
+
+                {showDbComparison && (
+                  <CostComparisonTable
+                    estimates={dbComparisonList}
+                    loading={loadingDbComparison}
+                    selectedPlatform={selectedProvider}
+                    onSelectPlatform={(plat) => setSelectedProvider(plat)}
+                    title="Managed Database Free-Tier Comparison (Neon PostgreSQL vs. Railway MySQL)"
+                  />
+                )}
+
+                <CostBreakdownCard
+                  estimate={dbCostEstimate}
+                  loading={loadingDbCost}
+                  title={`Estimated Monthly Cost — ${
+                    selectedProvider === 'neon' ? 'Neon Serverless PostgreSQL' : 'Railway MySQL 8.0 Container'
+                  }`}
+                />
               </div>
             </div>
           )}

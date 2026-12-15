@@ -498,6 +498,16 @@ export const regenerateProjectConfiguration = async (projectId, fileName) => {
   }
 };
 
+export const syncUserDeployments = async () => {
+  try {
+    const response = await apiClient.post('/unifieddeployment/sync-user');
+    return response.data;
+  } catch (error) {
+    console.warn('User CI/CD sync skipped:', error.response?.data || error.message);
+    return null;
+  }
+};
+
 export const previewProjectConfiguration = async (projectId, fileName) => {
   try {
     const response = await apiClient.post(`/projects/${projectId}/configurations/preview`, { fileName });
