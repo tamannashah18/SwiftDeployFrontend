@@ -67,6 +67,17 @@ export function useDeploymentNotifications(userId) {
       });
     });
 
+    connection.on('AppHealthAlert', (payload) => {
+      const notification = {
+        id: `health-${payload.monitorId}-${Date.now()}`,
+        type: 'health',
+        ...payload,
+        completedAt: payload.detectedAt || new Date().toISOString(),
+        receivedAt: new Date(),
+      };
+      setNotifications((prev) => [notification, ...prev]);
+    });
+
     connection.onreconnecting(() =>
       console.log('[SignalR] Reconnecting...')
     );

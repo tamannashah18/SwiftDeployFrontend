@@ -20,6 +20,7 @@ import DeploymentLogsEmbedded from '../Components/DeploymentLogsEmbedded';
 import TrafficAssumptionsBar from '../Components/CostEstimation/TrafficAssumptionsBar';
 import CostBreakdownCard from '../Components/CostEstimation/CostBreakdownCard';
 import CostComparisonTable from '../Components/CostEstimation/CostComparisonTable';
+import ProjectHealthTab from '../Components/ProjectHealthTab';
 import { FaClock, FaCalendarAlt } from 'react-icons/fa';
 import { useDeploymentNotifications } from '../hooks/useDeploymentNotifications';
 import '../css/ProjectDetail.css';
@@ -741,6 +742,12 @@ const ProjectDetail = () => {
           >
             Cost & Usage
           </div>
+          <div 
+            className={`tab ${activeTab === 'health' ? 'active' : ''}`}
+            onClick={() => setActiveTab('health')}
+          >
+            Health &amp; Uptime
+          </div>
         </div>
 
         <div className="project-tab-content">
@@ -1150,6 +1157,10 @@ const ProjectDetail = () => {
                 platform={latestDeployment?.platform || project?.platform}
               />
             </div>
+          )}
+
+          {activeTab === 'health' && (
+            <ProjectHealthTab project={project} latestDeployment={latestDeployment} />
           )}
 
           {activeTab === 'upcoming' && (
