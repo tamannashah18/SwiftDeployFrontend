@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { NavigationBar } from '../Components/NavigationBar';
+import DockerEngineStatusCard from '../Components/docker/DockerEngineStatusCard';
 import { startGitHubLogin, startNetlifyLogin, getUserTokens, disconnectPlatform } from '../api/auth';
 import { getConnectedProviders } from '../api/databaseDeployments';
 import { getUserProjects } from '../api/deployments';
@@ -201,6 +202,19 @@ function Dashboard() {
                 </div>
               </div>
             </div>
+          </div>
+        </div>
+
+        <div className="row mb-5">
+          <div className="col-12">
+            <div className="d-flex justify-content-between align-items-center mb-3">
+              <h2 className="h4 mb-0" style={{ color: '#ffffff' }}>Docker Engine</h2>
+            </div>
+            <DockerEngineStatusCard
+              compact
+              autoLoad
+              onManage={() => navigate('/docker')}
+            />
           </div>
         </div>
 

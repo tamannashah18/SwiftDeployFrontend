@@ -26,8 +26,10 @@ import Deployments from './Pages/Deployments';
 import DeploymentDetail from './Pages/DeploymentDetail';
 import HelpSupport from './Pages/HelpSupport';
 import DeploymentToastProvider from './Components/DeploymentToast';
+import { DockerRealtimeProvider } from './Contexts/DockerRealtimeContext';
 import TermsAndConditions from './Pages/TermsAndConditions';
 import DatabaseDeployments from './Pages/DatabaseDeployments';
+import DockerManagement from './Pages/DockerManagement';
 
 function App() {
   const AuthCallbackWrapper = () => {
@@ -35,10 +37,11 @@ function App() {
   return <AuthCallback navigate={navigate} />;
 };
   return (
-    <div className="App d-flex flex-column min-vh-100">
-      {/* Global real-time notifications for scheduled deployments */}
-      <DeploymentToastProvider />
-      <main className="flex-grow-1">
+    <DockerRealtimeProvider>
+      <div className="App d-flex flex-column min-vh-100">
+        {/* Global real-time notifications for scheduled deployments */}
+        <DeploymentToastProvider />
+        <main className="flex-grow-1">
         <Routes>
           <Route path="/" element={<Landing />} />
           <Route path="/*" element={<NotFound />} />
@@ -51,6 +54,7 @@ function App() {
           <Route path="/new-project" element={<NewProject />} />
           <Route path="/deployments" element={<Deployments />} />
           <Route path="/database-deployments" element={<DatabaseDeployments />} />
+          <Route path="/docker" element={<DockerManagement />} />
           <Route path="/deployment/:projectId" element={<DeploymentMonitor />} />
           <Route path="/deployment-detail/:id" element={<DeploymentDetail />} />
           <Route path="/project/:id" element={<ProjectDetail />} />
@@ -64,8 +68,9 @@ function App() {
 
 
         </Routes>
-      </main>
-    </div>
+        </main>
+      </div>
+    </DockerRealtimeProvider>
   );
 }
 
