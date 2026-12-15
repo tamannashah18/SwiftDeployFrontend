@@ -11,6 +11,7 @@ import DeploymentMonitorEmbedded from '../Components/DeploymentMonitorEmbedded';
 import ConfigViewer from '../Components/ConfigViewer';
 import ConfigRegenModal from '../Components/ConfigRegenModal';
 import DeploymentLogsEmbedded from '../Components/DeploymentLogsEmbedded';
+import ProjectHealthTab from '../Components/ProjectHealthTab';
 import { FaClock, FaCalendarAlt } from 'react-icons/fa';
 import { useDeploymentNotifications } from '../hooks/useDeploymentNotifications';
 import '../css/ProjectDetail.css';
@@ -629,6 +630,12 @@ const ProjectDetail = () => {
           >
             Upcoming Deployments
           </div>
+          <div 
+            className={`tab ${activeTab === 'health' ? 'active' : ''}`}
+            onClick={() => setActiveTab('health')}
+          >
+            Health &amp; Uptime
+          </div>
         </div>
 
         <div className="project-tab-content">
@@ -974,6 +981,10 @@ const ProjectDetail = () => {
                 platform={latestDeployment?.platform || project?.platform}
               />
             </div>
+          )}
+
+          {activeTab === 'health' && (
+            <ProjectHealthTab project={project} latestDeployment={latestDeployment} />
           )}
 
           {activeTab === 'upcoming' && (

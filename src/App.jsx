@@ -28,6 +28,7 @@ import HelpSupport from './Pages/HelpSupport';
 import DeploymentToastProvider from './Components/DeploymentToast';
 import TermsAndConditions from './Pages/TermsAndConditions';
 import DatabaseDeployments from './Pages/DatabaseDeployments';
+import Monitoring from './Pages/Monitoring';
 
 function App() {
   const AuthCallbackWrapper = () => {
@@ -50,6 +51,7 @@ function App() {
           <Route path="/projects" element={<Projects />} />
           <Route path="/new-project" element={<NewProject />} />
           <Route path="/deployments" element={<Deployments />} />
+          <Route path="/monitoring" element={<Monitoring />} />
           <Route path="/database-deployments" element={<DatabaseDeployments />} />
           <Route path="/deployment/:projectId" element={<DeploymentMonitor />} />
           <Route path="/deployment-detail/:id" element={<DeploymentDetail />} />
